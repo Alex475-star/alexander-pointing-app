@@ -3678,7 +3678,8 @@ function openShareModal(ref){
       🔗 Unique link included — you'll be notified when ${doc.clientName} opens it
     </div>
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
-      <button class="bg" style="width:100%;font-size:13px;padding:11px;" onclick="doSendEmail('${ref}','${liveLink}',this)">✉️ Send Email</button>
+      <button class="bg" style="width:100%;font-size:13px;padding:11px;" onclick="doSendEmail('${ref}','${liveLink}',this)">✉️ Send Email${_isUkDevice()?'':' now'}</button>
+      ${_schedBlock(ref,liveLink)}
       <button class="bs" style="width:100%;font-size:13px;padding:11px;" onclick="doShareWithBody('${ref}','${liveLink}')">⬆ Share via WhatsApp / iMessage / other</button>
       <button class="bs" style="width:100%;font-size:13px;padding:10px;" onclick="copyShareBody('${ref}','${liveLink}')">📋 Copy message to clipboard</button>
       <button class="bs" style="width:100%;" onclick="this.closest('.send-overlay').remove()">Cancel</button>
@@ -3725,6 +3726,88 @@ async function _autoSms(ref,doc){
     else{var m=(j&&j.message)||'Try again.';addAct('smsfail',ref,doc.clientName||'');if(S.activity[0])S.activity[0].err=m;saveData();toast('⚠️ Text did not send: '+m,'#c62828');}
   }catch(e){try{addAct('smsfail',ref,doc.clientName||'');if(S.activity[0])S.activity[0].err='No connection.';saveData();}catch(x){}toast('⚠️ Text did not send (no connection)','#c62828');}
 }
+/* ---- Scheduled send: only on a device that is NOT on UK time (e.g. the laptop in Thailand).
+   Instead of emailing/texting straight away it can queue the send for 8:00am UK time. The server does the sending,
+   so the laptop can be shut by then. UK devices never see any of this. ---- */
+var S_SCHED={};
+function _isUkDevice(){try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone||'';return /^(Europe\/(London|Belfast|Jersey|Guernsey|Isle_of_Man)|GB|GB-Eire)$/.test(z);}catch(e){return true;}}
+function _ukFmt(opts,d){var o={};try{new Intl.DateTimeFormat('en-GB',Object.assign({timeZone:'Europe/London'},opts)).formatToParts(d||new Date()).forEach(function(x){o[x.type]=x.value;});}catch(e){}return o;}
+function _ukSendLabel(){
+  var now=new Date(),p=_ukFmt({hour:'2-digit',minute:'2-digit',hourCycle:'h23'},now),hr=parseInt(p.hour,10)||0;
+  var t=hr<8?now:new Date(now.getTime()+24*3600*1000),q=_ukFmt({weekday:'short',day:'numeric',month:'short'},t);
+  return {nowTxt:(p.hour||'')+':'+(p.minute||''),dayTxt:(hr<8?'today':'tomorrow')+', '+q.weekday+' '+q.day+' '+q.month};
+}
+function _ukDay(ms){var q=_ukFmt({weekday:'short',day:'numeric',month:'short'},new Date(ms));return q.weekday+' '+q.day+' '+q.month;}
+function _schedLabel(ref){var s=S_SCHED&&S_SCHED[ref];return s?'🕗 Scheduled: will be emailed at 8:00am UK time, '+_ukDay(s.send_at):'';}
+function _emailParts(html){
+  /* same wrapper and plain-text version that sendEmail builds */
+  const addr='Alexander Pointing Ltd · Ivy Bank, Walmersley Old Road, Bury, BL9 6RU';
+  const contact='Tel: 0161 327 2843 · mail@ukpointing.com · www.ukpointing.com';
+  const htmlFooter='<div style="margin:28px auto 0;max-width:560px;padding:14px 24px 0;border-top:1px solid #e5e5e5;font-family:Arial,sans-serif;font-size:12px;color:#8a8a8a;line-height:1.6;">'+addr+'<br>'+contact+'</div>';
+  return {html:html+htmlFooter,text:htmlToText(html)+'\n\n----------\n'+addr.split(' · ').join('\n')+'\n'+contact};
+}
+function _schedBlock(ref,link){
+  if(_isUkDevice())return '';
+  var s=S_SCHED[ref];
+  if(s)return '<div style="padding:10px 12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;font-size:12px;color:#1e40af;line-height:1.5;">'+_schedLabel(ref)+'<br>The server will send it, you do not need to keep the laptop on.</div>'
+    +'<button class="bs" style="width:100%;font-size:13px;padding:10px;" onclick="cancelSched(\''+ref+'\',this)">Cancel the scheduled send</button>';
+  var l=_ukSendLabel();
+  return '<div style="font-size:12px;color:#555;">It is <b>'+l.nowTxt+'</b> in the UK now.</div>'
+    +'<button class="bg" style="width:100%;font-size:13px;padding:11px;" onclick="doScheduleEmail(\''+ref+'\',\''+link+'\',this)">🕗 Send at 8:00am UK ('+l.dayTxt+')</button>';
+}
+async function doScheduleEmail(ref,link,btn){
+  const doc=S.estimates.find(e=>e.ref===ref)||S.invoices.find(i=>i.ref===ref);if(!doc)return;
+  const isI=ref.includes('invoice');
+  const subj=document.getElementById('share-subj')?.value||('Your '+(isI?'Invoice':'Quote')+' from Alexander Pointing Ltd');
+  const body=document.getElementById('share-body')?.value||'';
+  const to=doc.email||'';
+  const lbl=btn.textContent;
+  if(!to){toast('No email address on file — it cannot be scheduled','#e65100');return;}
+  btn.textContent='Scheduling...';btn.disabled=true;
+  try{await ensureShareKey(doc);}catch(e){toast(e&&e.userMsg?'❌ '+e.userMsg:'❌ Could not prepare the link — try again','#c62828');btn.textContent=lbl;btn.disabled=false;return;}
+  const bodyHtml=body.replace(/https?:\/\/[^\s]+/g,'').replace(/\n/g,'<br>').replace(/View your quote here:<br>/i,'').replace(/View your invoice here:<br>/i,'');
+  const html=`<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;">${bodyHtml}<br><br><a href="${link}" style="display:inline-block;padding:14px 28px;background:#276749;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:15px;">View Your ${isI?'Invoice':'Quote'} →</a>
+  </div>`;
+  const parts=_emailParts(html);
+  let sms=null;
+  if(S.co&&S.co.smsAuto){const num=_smsNumber(doc.mobile||doc.phone||'');if(/^\+447\d{9}$/.test(num))sms={to:num.slice(1),text:_smsText(doc,ref)};}
+  let res;
+  try{res=await apiPost('/schedule/create',{ref:ref,to:to,subject:subj,html:parts.html,text:parts.text,sms:sms});}catch(e){res={ok:false,status:0,data:{}};}
+  if(res.ok&&res.data&&res.data.ok){
+    S_SCHED[ref]={id:res.data.id,send_at:res.data.sendAt};
+    toast('✅ Scheduled for 8:00am UK time, '+_ukDay(res.data.sendAt)+(sms?' (email and text)':' (email only)'));
+    document.querySelector('.send-overlay')?.remove();render();
+  }else if(res.status===409&&res.data&&res.data.id){
+    S_SCHED[ref]={id:res.data.id,send_at:res.data.sendAt};
+    toast('This one is already scheduled','#e65100');document.querySelector('.send-overlay')?.remove();render();
+  }else{
+    toast('❌ Not scheduled — '+((res.data&&res.data.message)||'no connection')+'. Nothing was sent.','#c62828');
+    btn.textContent=lbl;btn.disabled=false;
+  }
+}
+async function cancelSched(ref,btn){
+  const s=S_SCHED[ref];if(!s)return;
+  btn.disabled=true;
+  let res;try{res=await apiPost('/schedule/cancel',{id:s.id});}catch(e){res={ok:false,status:0,data:{}};}
+  if(res.ok||res.status===409){delete S_SCHED[ref];toast(res.ok?'Scheduled send cancelled':'That one has already gone out',res.ok?undefined:'#e65100');}
+  else{toast('❌ Could not cancel — try again','#c62828');btn.disabled=false;return;}
+  document.querySelector('.send-overlay')?.remove();render();
+}
+async function loadSched(){
+  if(_isUkDevice()||!getToken())return;
+  try{
+    const r=await apiFetch(SUPA_URL+'/schedule/list');if(!r.ok)return;
+    const j=await r.json(),m={};
+    (j.pending||[]).forEach(function(p){m[p.ref]={id:p.id,send_at:p.send_at};});
+    const changed=JSON.stringify(m)!==JSON.stringify(S_SCHED);S_SCHED=m;
+    (j.problems||[]).filter(function(p){return p.status==='failed';}).forEach(function(p){
+      var k='sched_warn_'+p.id;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');}catch(e){}
+      toast('⚠️ A scheduled send for '+p.ref+' did NOT go out — open it and send it','#c62828');
+    });
+    if(changed&&!S.modal&&!S.previewRef&&!document.querySelector('.send-overlay')){try{safeRender();}catch(e){}}
+  }catch(e){}
+}
+if(!window._schedPoll){window._schedPoll=setInterval(loadSched,120000);setTimeout(loadSched,5000);}
 function toggleAutoSms(){S.co=S.co||{};S.co.smsAuto=!S.co.smsAuto;saveData();rSettings(document.getElementById('main-area'));}
 async function doShareWithBody(ref,link){
   const doc=S.estimates.find(e=>e.ref===ref)||S.invoices.find(i=>i.ref===ref);if(!doc)return;
@@ -4071,7 +4154,7 @@ ${_canChase(doc,isI)?`<button onclick="openChase('${doc.ref}')" style="display:f
   </div>`:''}
 
   <!-- Email status -->
-  <div class="email-status-bar" style="font-size:11px;">${doc.status==='DECLINED'?('❌ Declined'+(doc.declineReason?' — '+_esc(doc.declineReason):'')+(doc.declineNote?' ('+_esc(doc.declineNote)+')':'')+' · the customer\'s link now shows the quote is closed'):doc.emailed?(_isBounced(doc)?'<b style="color:#c62828;">⚠️ Email bounced — check the address, then send it again</b>':doc.emailOpened?`📬 Opened ${doc.openCount>1?doc.openCount+'x ':''} · 👁 Viewed ${doc.viewCount||1}x`:'📧 Sent — not yet opened'):'Not yet sent'}${doc.chase&&doc.chase.n?` · 🔔 Chased ${doc.chase.n}x, last ${_ago(doc.chase.last)}`:''}</div>
+  <div class="email-status-bar" style="font-size:11px;">${doc.status==='DECLINED'?('❌ Declined'+(doc.declineReason?' — '+_esc(doc.declineReason):'')+(doc.declineNote?' ('+_esc(doc.declineNote)+')':'')+' · the customer\'s link now shows the quote is closed'):doc.emailed?(_isBounced(doc)?'<b style="color:#c62828;">⚠️ Email bounced — check the address, then send it again</b>':doc.emailOpened?`📬 Opened ${doc.openCount>1?doc.openCount+'x ':''} · 👁 Viewed ${doc.viewCount||1}x`:'📧 Sent — not yet opened'):(_schedLabel(doc.ref)||'Not yet sent')}${doc.chase&&doc.chase.n?` · 🔔 Chased ${doc.chase.n}x, last ${_ago(doc.chase.last)}`:''}</div>
 
   <!-- Document Preview -->
   <div class="content" style="padding:0;">
