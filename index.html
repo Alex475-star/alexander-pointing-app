@@ -5689,9 +5689,8 @@ function buildDesktopHtml(doc){
     +notesHtml
     +_guaranteeBlock(doc,c,logoSrc)
     +bdHtml
-    +'<div style="margin-top:16px;padding-top:12px;border-top:1px solid #e0e0e0;font-size:14px;font-weight:600;color:#111;">'
-    +'<div>Company No. '+(c.companyNumber||c.companyNo||'87688895')+'</div>'
-    +'<div>VAT No. '+(c.vatNumber||c.vat||'185650778')+'</div>'
+    +'<div style="margin-top:16px;padding-top:12px;border-top:1px solid #e0e0e0;font-size:12px;font-weight:400;color:#75756e;line-height:1.6;">'
+    +'Company No. '+(c.companyNumber||c.companyNo||'87688895')+' &middot; VAT No. '+(c.vatNumber||c.vat||'185650778')
     +'</div>'
     +'<div style="margin-top:20px;border-top:1px solid #e0e0e0;padding-top:14px;">'
     +(logosSrc&&logosSrc.length>100?'<img src="'+logosSrc+'" style="width:100%;max-width:100%;object-fit:contain;">':'')
@@ -6023,7 +6022,7 @@ function renderCustomerView(doc){
 
     // Footer image
     +'<div class="footer-print" style="padding:14px 0;border-top:1px solid #e0e0e0;">'
-    +'<div style="padding:12px 0;border-top:1px solid #e0e0e0;font-size:14px;font-weight:600;color:#111;line-height:1.7;">Company No. '+(c.companyNumber||c.companyNo||'87688895')+'<br>VAT No. '+(c.vatNumber||c.vat||'185650778')+'</div>'
+    +'<div style="padding:12px 0;border-top:1px solid #e0e0e0;font-size:12px;font-weight:400;color:#75756e;line-height:1.6;">Company No. '+(c.companyNumber||c.companyNo||'87688895')+' &middot; VAT No. '+(c.vatNumber||c.vat||'185650778')+'</div>'
     +(logosSrc&&logosSrc.length>100?'<img src="'+logosSrc+'" style="width:100%;max-width:100%;object-fit:contain;display:block;">':'')
     +'</div>'
 
