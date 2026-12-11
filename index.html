@@ -846,6 +846,20 @@ async function ensureShareKey(doc){
   if(!doc.shareKey){doc.shareKey=newShareKey();}
   saveLocal();
   const table=doc.ref.includes('invoice')?'invoices':'estimates';
+  /* Never overwrite another customer's document: if this number is already taken on the server by someone else, give this one the next free number and stop (nothing is sent). */
+  try{
+    const sv=await _fetchDoc(table,doc.ref);
+    if(sv&&typeof sv==='object'&&sv.clientName&&doc.clientName&&sv.clientName!==doc.clientName&&sv.shareKey&&doc.shareKey&&sv.shareKey!==doc.shareKey&&!_sameDoc(sv,doc)){
+      const old=doc.ref;
+      const er=new Error('number already used');
+      if(await _renumber(table,doc)){
+        try{saveLocal();}catch(e){}
+        try{syncToSupabase();}catch(e){}
+        er.userMsg='#'+old+' was already used by '+sv.clientName+'. This one is now #'+doc.ref+'. Nothing was sent. Close this box, open it again and send.';
+      }else{er.userMsg='This number is already used by another customer and could not be changed. Nothing was sent. Try again.';}
+      throw er;
+    }
+  }catch(e){if(e&&e.userMsg)throw e;}
   try{await _mergeTracking(table,doc);}catch(e){}
   const r=await apiFetch(SUPA_URL+'/rest/v1/'+table,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ref:doc.ref,data:doc})});
   if(!r.ok)throw new Error('could not save link key ('+r.status+')');
